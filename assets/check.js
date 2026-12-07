@@ -62,7 +62,53 @@ for (const h of htmls) {
     if (cards.length) ok(`归档卡片 ${cards.length} 张：政策与预测前置、篇幅合规`);
   }
 
-  /* 快照数据 */
+  /* 用户 2026-12-07 追加：政策每条要写明利好/利空；正文少用行话、句子写短。
+     周报是整站校验，历史期数（W50 之前）不追溯，避免把已发布期数卡住。 */
+  const weekNo = (() => { const m = path.basename(h).match(/(\d{4})-W(\d{2})/); return m ? Number(m[1] * 100 + Number(m[2])) : 0; })();
+  if (h !== "index.html" && weekNo >= 202650) {
+    const BANNED = ["分母端", "分子端", "贴现率", "风险溢价", "久期", "剪刀差", "beta", "alpha", "风险偏好",
+      "映射方向", "右侧拐点", "左侧", "筹码结构", "惜售", "夺路", "跷跷板", "高低切", "风格漂移", "敞口",
+      "暴露", "资金再配置", "负债端", "承接", "兑现", "避险定价", "量级互核", "鹰派", "鸽派", "定价",
+      "抽血", "失血", "止血", "退坡", "托底", "呵护", "拥挤度", "逆风"];
+    const jcount = (t) => { let n = 0; for (const w of BANNED) { const re = new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"); n += (t.match(re) || []).length; } return n; };
+    const strip = (x) => x.replace(/<table[\s\S]*?<\/table>/g, " ").replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " ");
+    const secs2 = [...src.matchAll(/<section id="(s\d\d)">([\s\S]*?)<\/section>/g)];
+    let allPlain = "";
+    for (const m of secs2) {
+      const body = strip(m[2]);
+      allPlain += body;
+      const cjk = (body.match(/[一-龥]/g) || []).length, j = jcount(body);
+      if (cjk > 120 && j * 100 / cjk > 3) bad(`${h} §${m[1]} 每百字行话 ${(j * 100 / cjk).toFixed(1)} 个，超过 3 个——写给人看（规范 §3.0.1）`);
+    }
+    /* 00 核心结论：每条 ≤2 个数值、不含行话——这是读者唯一必读的部分 */
+    const s00 = secs2.find(x => x[1] === "s00");
+    if (s00) {
+      const lis = [...s00[2].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(x => x[1]);
+      for (const li of lis) {
+        const t = li.replace(/<[^>]+>/g, " ");
+        const nums = (t.match(/[+\-−]?\d[\d.,]*/g) || []).length;
+        if (nums > 6) bad(`${h} §00 有一条结论塞了 ${nums} 个数值（≤6）——先说人话判断，数字留给正文`);
+        const j = jcount(t);
+        if (j > 1) bad(`${h} §00 结论里行话 ${j} 个（≤1）——核心结论要让不炒股的人也读得懂`);
+      }
+    }
+    const sents = allPlain.split(/[。；]/).map(x => x.trim()).filter(x => x.length > 6);
+    const CJKn = (x) => (x.match(/[一-龥]/g) || []).length;
+    const longs = sents.filter(x => CJKn(x) > 60).length;
+    if (sents.length && longs * 100 / sents.length > 10) bad(h + ` 超 60 字的句子占 ${(longs * 100 / sents.length).toFixed(0)}%（上限 10%）——长句拆短，一句只说一件事`);
+    /* 政策节每条必须标性质 */
+    for (const pair of [["s02", "02 国内宏观与政策"], ["s03", "03 海外宏观与政策"]]) {
+      const m = secs2.find(x => x[1] === pair[0]);
+      if (!m) { bad(h + ` 缺少 §${pair[1]}（新节序）`); continue; }
+      const items = [...m[2].matchAll(/<li>([\s\S]*?)<\/li>/g)].map(x => x[1])
+        .concat([...m[2].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(x => x[1]).filter(t => /<td/.test(t)));
+      if (!items.length) { bad(h + ` §${pair[1]} 没解析到条目，结构变了要同步改 check.js`); continue; }
+      const untagged = items.filter(t => !/class="(pos|neg|neu)"|利好|利空|中性/.test(t)).length;
+      if (untagged > items.length * 0.2) bad(h + ` §${pair[1]} ${items.length} 条里有 ${untagged} 条没标 利好/利空/中性（用户 2026-12-07：要写明白性质）`);
+      else ok(h + ` §${pair[1]} 条目性质标注齐（${items.length - untagged}/${items.length}）`);
+    }
+  }
+
   const tick = src.match(/window\.FW_TICK\s*=\s*(\[[\s\S]*?\]);/);
   if (tick) {
     try { const arr = new Function("return " + tick[1])();

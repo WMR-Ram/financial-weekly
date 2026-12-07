@@ -5,3 +5,5 @@ qa*.mjs
 em_*_err.txt
 *.err
 *_out.txt
+tmp/
+zprobe*
